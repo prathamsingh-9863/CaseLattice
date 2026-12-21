@@ -25,37 +25,32 @@ VNC_READY=0
 for _attempt in $(seq 1 60); do
     x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw -quiet >/tmp/caselattice-x11vnc.log 2>&1 &
     VNC_PID=$!
-    sleep 0.5
-    if kill -0 "$VNC_PID" 2>/dev/null; then
+    if python - <<'PY'
+import socket
+
+try:
+    with socket.create_connection(("127.0.0.1", 5900), timeout=0.5) as conn:
+        conn.settimeout(0.5)
+        if conn.recv(12).startswith(b"RFB "):
+            print("VNC handshake ready", flush=True)
+            raise SystemExit(0)
+except OSError:
+    pass
+raise SystemExit(1)
+PY
+    then
         VNC_READY=1
         break
     fi
+    kill "$VNC_PID" 2>/dev/null || true
+    wait "$VNC_PID" 2>/dev/null || true
+    sleep 0.5
 done
 if [ "$VNC_READY" -ne 1 ]; then
     cat /tmp/caselattice-x11vnc.log >&2
     echo "x11vnc could not attach to display $DISPLAY" >&2
     exit 1
 fi
-python - <<'PY'
-import socket
-import sys
-import time
-
-for attempt in range(50):
-    try:
-        with socket.create_connection(("127.0.0.1", 5900), timeout=0.5) as conn:
-            conn.settimeout(1.0)
-            banner = conn.recv(12)
-            if banner.startswith(b"RFB "):
-                print(f"VNC handshake ready: {banner.decode(errors='replace').strip()}", flush=True)
-                break
-    except OSError:
-        pass
-    time.sleep(0.1)
-else:
-    print("x11vnc did not return an RFB handshake on 127.0.0.1:5900", file=sys.stderr, flush=True)
-    sys.exit(1)
-PY
 WEB_PORT="${PORT:-6080}"
 websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
 
