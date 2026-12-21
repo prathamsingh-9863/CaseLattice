@@ -21,7 +21,21 @@ fi
 fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 # VNC has no password because its only published entry point is bound to host loopback.
 # Keep the raw VNC port inside the container; only noVNC is published to localhost.
-x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw -quiet &
+VNC_READY=0
+for _attempt in $(seq 1 60); do
+    x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw -quiet >/tmp/caselattice-x11vnc.log 2>&1 &
+    VNC_PID=$!
+    sleep 0.5
+    if kill -0 "$VNC_PID" 2>/dev/null; then
+        VNC_READY=1
+        break
+    fi
+done
+if [ "$VNC_READY" -ne 1 ]; then
+    cat /tmp/caselattice-x11vnc.log >&2
+    echo "x11vnc could not attach to display $DISPLAY" >&2
+    exit 1
+fi
 python - <<'PY'
 import socket
 import sys
