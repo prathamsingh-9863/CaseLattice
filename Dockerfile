@@ -39,8 +39,11 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir -r requirements.txt
 COPY --chown=caselattice:caselattice . /app
 COPY --chmod=755 docker/start-caselattice.sh /usr/local/bin/start-caselattice
+COPY docker/index.html /usr/share/novnc/index.html
 RUN mkdir -p /app/storage /app/logs \
+    /tmp/.X11-unix \
     && chown -R caselattice:caselattice /app/storage /app/logs
+RUN chown caselattice:caselattice /tmp/.X11-unix
 
 USER caselattice
 EXPOSE 6080
