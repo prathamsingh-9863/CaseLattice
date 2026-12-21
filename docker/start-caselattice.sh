@@ -9,6 +9,7 @@ fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 # VNC has no password because its only published entry point is bound to host loopback.
 # Keep the raw VNC port inside the container; only noVNC is published to localhost.
 x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw -quiet &
-websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 &
+WEB_PORT="${PORT:-6080}"
+websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
 
 exec python /app/main.py

@@ -7,6 +7,9 @@ services:
     container_name: caselattice
     init: true
     shm_size: 256m
+    environment:
+      CASE_LATTICE_PUBLIC_DEMO: ${CASE_LATTICE_PUBLIC_DEMO:-0}
+      PORT: "6080"
     ports:
       - "127.0.0.1:6080:6080"
     volumes:

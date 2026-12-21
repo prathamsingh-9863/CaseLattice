@@ -1,5 +1,6 @@
 """PySide6 desktop interface for CaseLattice."""
 import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -122,8 +123,16 @@ class CaseLatticeApp(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"CaseLattice · Digital Incident Investigation | v{APP_VERSION}")
         self.resize(1280, 820); self.setMinimumSize(980, 650)
+        self.public_demo = os.getenv("CASE_LATTICE_PUBLIC_DEMO", "0").strip() == "1"
         self.demo_mode = False
-        self._bind_database(database or Database())
+        self.user = None
+        if self.public_demo:
+            public_database, public_user = open_demo_workspace()
+            self.demo_mode = True
+            self._bind_database(public_database)
+            self.user = {**public_user, "role": "VIEWER"}
+        else:
+            self._bind_database(database or Database())
         self.theme_mode = self._load_theme_mode()
         font_path = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter.ttf"
         if font_path.exists():
@@ -131,7 +140,11 @@ class CaseLatticeApp(QMainWindow):
             if font_id >= 0:
                 theme.FONT_FAMILY = QFontDatabase.applicationFontFamilies(font_id)[0]
         QApplication.instance().setStyleSheet(theme.stylesheet_for(self.theme_mode))
-        self.user = None; self._build_login()
+        if self.user is None:
+            self._build_login()
+        else:
+            self.setWindowTitle(f"CaseLattice · Public demo | v{APP_VERSION}")
+            self._build_shell(); self.show_page("Dashboard"); self.show()
         self.clock = QTimer(self); self.clock.timeout.connect(self._update_status)
         if self.user is not None:
             self.clock.start(1000)
@@ -198,7 +211,8 @@ class CaseLatticeApp(QMainWindow):
         side.addStretch(1)
         side.addWidget(self._label("LOCAL WORKSPACE", "strapline"))
         side.addWidget(QLabel(f"{self.user['full_name']} · {self.user['role']}"))
-        logout = QPushButton("Log out"); logout.setObjectName("logoutButton"); logout.clicked.connect(self.logout); side.addWidget(logout)
+        if not self.public_demo:
+            logout = QPushButton("Log out"); logout.setObjectName("logoutButton"); logout.clicked.connect(self.logout); side.addWidget(logout)
         root.addWidget(sidebar)
         main = QWidget(); main.setObjectName("mainArea"); body = QVBoxLayout(main); body.setContentsMargins(28, 22, 28, 14); body.setSpacing(14)
         bar = QHBoxLayout(); self.page_title = QLabel(); self.page_title.setObjectName("pageTitle"); bar.addWidget(self.page_title); bar.addStretch(1)
@@ -253,8 +267,9 @@ class CaseLatticeApp(QMainWindow):
     def toggle_theme(self):
         self.theme_mode = "light" if self.theme_mode == "dark" else "dark"
         QApplication.instance().setStyleSheet(theme.stylesheet_for(self.theme_mode))
-        with self.db.session() as connection:
-            connection.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("ui_theme", self.theme_mode))
+        if not self.public_demo:
+            with self.db.session() as connection:
+                connection.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("ui_theme", self.theme_mode))
         self._update_theme_button()
 
     def _build_page(self, name):
@@ -566,6 +581,8 @@ class CaseLatticeApp(QMainWindow):
             self.status.setText(f"●  Database connected     ·     {workspace}     ·     {self.user['username']}     ·     {datetime.now():%Y-%m-%d %H:%M:%S}")
 
     def logout(self):
+        if self.public_demo:
+            return
         if self.user:
             with self.db.session() as c:record(c,self.user["id"],"User Logout",f"User {self.user['username']} logged out",self.user["id"])
         self.user = None

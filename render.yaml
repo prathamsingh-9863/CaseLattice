@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: caselattice-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /vnc.html
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: CASE_LATTICE_PUBLIC_DEMO
+        value: "1"

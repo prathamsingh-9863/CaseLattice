@@ -110,3 +110,11 @@ docker compose down
 ```
 
 The localhost noVNC endpoint has no VNC password. Keep the loopback-only port mapping in place; do not change it to `0.0.0.0` or expose port `5900`. Dockerized CaseLattice is intended for a local portfolio/demo environment, not sensitive production evidence.
+
+## Public portfolio demo
+
+`render.yaml` defines a public Render web service for the fictional demo workspace. It uses the Docker image, binds noVNC to Render's assigned `PORT`, and starts straight into a viewer-only session with synthetic records. There is no first-run administrator screen in this mode, and the ordinary local workspace is not copied to the hosted service.
+
+To publish it, create a Blueprint in Render and connect the private `prathamsingh-9863/CaseLattice` GitHub repository. Render will build the Docker image and provide an HTTPS `onrender.com` address. The hosted instance uses the free plan: it can sleep after 15 minutes without requests, and data stored on its local filesystem can reset when the service restarts. CaseLattice re-seeds the fictional demo data at startup.
+
+The public demo is a shared desktop session. Visitors can view and navigate the same fictional demo screen; application-level viewer permissions block record changes. Keep real records out of the hosted demo.
