@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-export DISPLAY_RESOLUTION="${DISPLAY_RESOLUTION:-1440x900x24}"
+export DISPLAY_RESOLUTION="${DISPLAY_RESOLUTION:-1280x800x24}"
 WEB_PORT="${PORT:-6080}"
 
 echo "CaseLattice container starting (DISPLAY=$DISPLAY, PORT=$WEB_PORT, RESOLUTION=$DISPLAY_RESOLUTION)"
@@ -32,7 +32,7 @@ fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 
 # VNC has no password because it binds strictly to container loopback.
 # Only noVNC (websockify) is exposed on the web port.
-x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw -noshm -noxdamage &
+x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -forever -shared -nopw &
 VNC_PID=$!
 
 # Start websockify right away so Render detects the bound port immediately.
