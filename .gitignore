@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+storage/*.sqlite3
+storage/*.db
+storage/evidence/*
+storage/reports/*
+storage/backups/*
+storage/demo/
+logs/*.log
+.venv/
+.env
+CLAUDE_HANDOFF.md
