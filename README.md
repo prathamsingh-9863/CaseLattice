@@ -86,3 +86,27 @@ CaseLattice/
 - Long evidence hashing and PDF generation currently run in the GUI process; very large files may pause the interface.
 - User account management supports create and activate/deactivate; account deletion and password reset are not provided.
 - The database is local to the project directory by default. Back it up before moving the project.
+
+## Docker demo deployment
+
+This is a PySide6 desktop application. Docker runs the app in a virtual Linux display and serves that display through noVNC, so you can use it in a browser on the same computer. The port is bound to `127.0.0.1` and is not published to the network. This is a local demo setup, not a public web deployment.
+
+Requirements: Docker Desktop with the Linux container engine running, Docker Compose, and an available host port `6080`.
+
+From the project folder, build and start the app:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+Open `http://localhost:6080/vnc.html?autoconnect=1&resize=scale` in your browser. On first launch, create a new administrator account. Docker stores application data in the named `caselattice_storage` volume, so records remain when the container is recreated. The existing local `storage` folder is not copied into the image or volume.
+
+To view startup output or stop the app:
+
+```powershell
+docker compose logs -f caselattice
+docker compose down
+```
+
+The localhost noVNC endpoint has no VNC password. Keep the loopback-only port mapping in place; do not change it to `0.0.0.0` or expose port `5900`. Dockerized CaseLattice is intended for a local portfolio/demo environment, not sensitive production evidence.
