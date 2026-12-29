@@ -9,7 +9,7 @@ mkdir -p /app/storage/evidence /app/storage/reports /app/storage/backups /app/st
 mkdir -p /tmp/.X11-unix 2>/dev/null || true
 chmod 1777 /tmp/.X11-unix 2>/dev/null || true
 
-Xvfb "$DISPLAY" -screen 0 "$DISPLAY_RESOLUTION" -nolisten tcp -ac +render -noreset &
+Xvfb "$DISPLAY" -screen 0 "$DISPLAY_RESOLUTION" -nolisten tcp -ac +extension GLX +render -noreset &
 XVFB_PID=$!
 DISPLAY_NUMBER="${DISPLAY#:}"
 DISPLAY_NUMBER="${DISPLAY_NUMBER%%.*}"
@@ -30,34 +30,29 @@ echo "Xvfb socket ready: $DISPLAY_SOCKET"
 
 fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 
-# VNC has no password because it listens strictly on a private Unix socket.
-# Disabling TCP (-rfbport 0 -no6) also prevents platform port scanners from
-# hitting x11vnc and stalling the single-threaded VNC server.
-VNC_SOCKET="/tmp/caselattice-vnc.sock"
-rm -f "$VNC_SOCKET"
+# VNC has no password because it binds strictly to container loopback.
+# Only noVNC (websockify) is exposed on the web port.
+# Auto-restart x11vnc if it ever exits unexpectedly so 127.0.0.1:5900 stays alive.
 (
     while true; do
-        rm -f "$VNC_SOCKET"
-        x11vnc -display "$DISPLAY" -unixsock "$VNC_SOCKET" -rfbport 0 -no6 -forever -shared -nopw -noshm -nowf -noscr -noxrecord -nap -wait 40 -defer 25 -ncache 0 || true
+        x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -no6 -forever -shared -nopw -noshm -noxdamage -ncache 0 -wait 40 -defer 25 || true
         echo "x11vnc exited unexpectedly; restarting in 1s..." >&2
         sleep 1
     done
 ) &
 
-# Start websockify right away so Render detects the single bound web port immediately.
-websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" --unix-target="$VNC_SOCKET" &
+# Start websockify right away so Render detects the bound web port immediately.
+websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
 
-# Single lightweight background probe over the Unix socket.
+# Single lightweight background probe against loopback VNC (never blocks startup).
 python - <<'PY' &
 import socket
 import time
 
-sock_path = "/tmp/caselattice-vnc.sock"
 for attempt in range(60):
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        with socket.create_connection(("127.0.0.1", 5900), timeout=1.0) as conn:
             conn.settimeout(1.0)
-            conn.connect(sock_path)
             banner = conn.recv(12)
             if banner.startswith(b"RFB "):
                 print(f"VNC handshake ready: {banner.decode('ascii', 'replace').strip()}", flush=True)
