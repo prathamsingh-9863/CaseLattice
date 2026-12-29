@@ -144,10 +144,10 @@ class CaseLatticeApp(QMainWindow):
             self._build_login()
         else:
             self.setWindowTitle(f"CaseLattice · Public demo | v{APP_VERSION}")
-            self._build_shell(); self.show_page("Dashboard"); self.show()
+            self._build_shell(); self.show_page("Dashboard"); self.showMaximized()
         self.clock = QTimer(self); self.clock.timeout.connect(self._update_status)
         if self.user is not None:
-            self.clock.start(1000)
+            self.clock.start(30000 if self.public_demo else 1000)
 
     def _build_login(self):
         # Give Qt a visible owner before running the modal login/setup dialog.
@@ -578,7 +578,8 @@ class CaseLatticeApp(QMainWindow):
     def _update_status(self):
         if hasattr(self,"status") and self.user:
             workspace = "DEMO DATA · ISOLATED" if self.demo_mode else "Local SQLite"
-            self.status.setText(f"●  Database connected     ·     {workspace}     ·     {self.user['username']}     ·     {datetime.now():%Y-%m-%d %H:%M:%S}")
+            stamp = f"{datetime.now():%Y-%m-%d %H:%M}" if self.public_demo else f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+            self.status.setText(f"●  Database connected     ·     {workspace}     ·     {self.user['username']}     ·     {stamp}")
 
     def logout(self):
         if self.public_demo:
