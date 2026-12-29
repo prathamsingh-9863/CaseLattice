@@ -22,6 +22,7 @@ Xtigervnc "$DISPLAY" \
     -SecurityTypes None \
     -AlwaysShared \
     -DisconnectClients=0 \
+    -UseBlacklist=0 \
     -nolisten tcp \
     -ac \
     -desktop "CaseLattice Demo" &
@@ -48,24 +49,5 @@ fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 
 # Start websockify right away so Render detects the bound web port immediately.
 websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
-
-# Single lightweight background probe against loopback VNC (never blocks startup).
-python - <<'PY' &
-import socket
-import time
-
-for attempt in range(60):
-    try:
-        with socket.create_connection(("127.0.0.1", 5900), timeout=1.0) as conn:
-            conn.settimeout(1.0)
-            banner = conn.recv(12)
-            if banner.startswith(b"RFB "):
-                print(f"VNC handshake ready: {banner.decode('ascii', 'replace').strip()}", flush=True)
-                raise SystemExit(0)
-    except OSError:
-        pass
-    time.sleep(0.5)
-print("WARNING: VNC handshake did not respond within 30s", flush=True)
-PY
 
 exec python /app/main.py
