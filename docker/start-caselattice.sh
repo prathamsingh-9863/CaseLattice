@@ -32,8 +32,14 @@ fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 
 # VNC has no password because it binds strictly to container loopback.
 # Only noVNC (websockify) is exposed on the web port.
-x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -no6 -forever -shared -nopw -noshm -nowf -noscr -noxrecord -nap -wait 40 -defer 25 -ncache 0 &
-VNC_PID=$!
+# Auto-restart x11vnc if it ever exits unexpectedly so port 5900 stays alive.
+(
+    while true; do
+        x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -no6 -forever -shared -nopw -noshm -nowf -noscr -noxrecord -nap -wait 40 -defer 25 -ncache 0 || true
+        echo "x11vnc exited unexpectedly; restarting in 1s..." >&2
+        sleep 1
+    done
+) &
 
 # Start websockify right away so Render detects the bound port immediately.
 websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
