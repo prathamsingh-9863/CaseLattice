@@ -8,8 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        xvfb \
-        x11vnc \
+        tigervnc-standalone-server \
         fluxbox \
         novnc \
         websockify \
