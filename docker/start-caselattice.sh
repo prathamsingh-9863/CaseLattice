@@ -30,29 +30,34 @@ echo "Xvfb socket ready: $DISPLAY_SOCKET"
 
 fluxbox >/tmp/caselattice-fluxbox.log 2>&1 &
 
-# VNC has no password because it binds strictly to container loopback.
-# Only noVNC (websockify) is exposed on the web port.
-# Auto-restart x11vnc if it ever exits unexpectedly so port 5900 stays alive.
+# VNC has no password because it listens strictly on a private Unix socket.
+# Disabling TCP (-rfbport 0 -no6) also prevents platform port scanners from
+# hitting x11vnc and stalling the single-threaded VNC server.
+VNC_SOCKET="/tmp/caselattice-vnc.sock"
+rm -f "$VNC_SOCKET"
 (
     while true; do
-        x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -no6 -forever -shared -nopw -noshm -nowf -noscr -noxrecord -nap -wait 40 -defer 25 -ncache 0 || true
+        rm -f "$VNC_SOCKET"
+        x11vnc -display "$DISPLAY" -unixsock "$VNC_SOCKET" -rfbport 0 -no6 -forever -shared -nopw -noshm -nowf -noscr -noxrecord -nap -wait 40 -defer 25 -ncache 0 || true
         echo "x11vnc exited unexpectedly; restarting in 1s..." >&2
         sleep 1
     done
 ) &
 
-# Start websockify right away so Render detects the bound port immediately.
-websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" 127.0.0.1:5900 &
+# Start websockify right away so Render detects the single bound web port immediately.
+websockify --web=/usr/share/novnc "0.0.0.0:${WEB_PORT}" --unix-target="$VNC_SOCKET" &
 
-# Single lightweight background probe (avoids starving low-CPU containers).
+# Single lightweight background probe over the Unix socket.
 python - <<'PY' &
 import socket
 import time
 
+sock_path = "/tmp/caselattice-vnc.sock"
 for attempt in range(60):
     try:
-        with socket.create_connection(("127.0.0.1", 5900), timeout=1.0) as conn:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
             conn.settimeout(1.0)
+            conn.connect(sock_path)
             banner = conn.recv(12)
             if banner.startswith(b"RFB "):
                 print(f"VNC handshake ready: {banner.decode('ascii', 'replace').strip()}", flush=True)
