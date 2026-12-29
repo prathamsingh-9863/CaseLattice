@@ -205,7 +205,11 @@ class CaseLatticeApp(QMainWindow):
             if icon_path.exists():
                 button.setIcon(QIcon(str(icon_path))); button.setIconSize(QSize(18, 18))
             button.clicked.connect(lambda checked=False, page=name: self.show_page(page))
-            if (name == "Activity Logs" and self.user["role"] != "ADMIN") or (name == "Settings" and (self.user["role"] != "ADMIN" or self.demo_mode)) or (name == "Reports" and self.user["role"] == "VIEWER"):
+            if not self.public_demo and (
+                (name == "Activity Logs" and self.user["role"] != "ADMIN")
+                or (name == "Settings" and (self.user["role"] != "ADMIN" or self.demo_mode))
+                or (name == "Reports" and self.user["role"] == "VIEWER")
+            ):
                 button.setEnabled(False)
             side.addWidget(button); self.nav[name] = button
         side.addStretch(1)
@@ -230,15 +234,16 @@ class CaseLatticeApp(QMainWindow):
         root.addWidget(main, 1); self._update_status()
 
     def show_page(self, name):
-        if name == "Activity Logs" and self.user["role"] != "ADMIN":
-            QMessageBox.warning(self, "Permission denied", "Only administrators can view activity logs.")
-            return
-        if name == "Settings" and (self.user["role"] != "ADMIN" or self.demo_mode):
-            QMessageBox.warning(self, "Unavailable", "Settings are restricted to administrators outside demo mode.")
-            return
-        if name == "Reports" and self.user["role"] == "VIEWER":
-            QMessageBox.warning(self, "Permission denied", "Viewer accounts cannot generate reports.")
-            return
+        if not self.public_demo:
+            if name == "Activity Logs" and self.user["role"] != "ADMIN":
+                QMessageBox.warning(self, "Permission denied", "Only administrators can view activity logs.")
+                return
+            if name == "Settings" and (self.user["role"] != "ADMIN" or self.demo_mode):
+                QMessageBox.warning(self, "Unavailable", "Settings are restricted to administrators outside demo mode.")
+                return
+            if name == "Reports" and self.user["role"] == "VIEWER":
+                QMessageBox.warning(self, "Permission denied", "Viewer accounts cannot generate reports.")
+                return
         self.page_title.setText(name)
         for label, button in self.nav.items(): button.setChecked(label == name)
         while self.stack.count():
@@ -488,31 +493,64 @@ class CaseLatticeApp(QMainWindow):
 
     def _activity_page(self):
         page,layout=self._page();holder=QVBoxLayout();layout.addLayout(holder)
+        read_user = {**self.user, "role": "ADMIN"} if self.public_demo else self.user
         def refresh(query=""):
-            self._clear(holder);self._filter_bar(holder,"Search activity…",refresh);rows=self.activities.list(self.user,query);table=self._table(page,("timestamp","username","action_type","record_id","description"),rows);holder.addWidget(table,1)
+            self._clear(holder)
+            if self.public_demo:
+                note=self._label("Read-only fictional activity log shown for the public demo workspace.","muted")
+                holder.addWidget(note)
+            self._filter_bar(holder,"Search activity…",refresh);rows=self.activities.list(read_user,query);table=self._table(page,("timestamp","username","action_type","record_id","description"),rows);holder.addWidget(table,1)
         refresh();return page
 
     def _report_page(self):
-        page,layout=self._page();card=QFrame();card.setObjectName("card");form=QFormLayout(card);form.addRow(QLabel("Export an incident report"))
-        choices=self._incident_choices();cb=QComboBox();cb.addItems([x[0] for x in choices]);form.addRow("Incident",cb);layout.addWidget(card);layout.addStretch(1)
-        def export():
-            if self.user["role"] not in {"ADMIN","INVESTIGATOR"}:QMessageBox.warning(self,"Permission denied","Viewer accounts cannot generate reports.");return
+        page,layout=self._page();card=QFrame();card.setObjectName("card");form=QFormLayout(card);form.addRow(QLabel("Export or preview an incident report"))
+        choices=self._incident_choices();cb=QComboBox();cb.addItems([x[0] for x in choices]);form.addRow("Incident",cb)
+        if self.public_demo:
+            form.addRow(self._label("Public demo reports are generated inside the isolated demo workspace.", "muted"))
+        layout.addWidget(card);layout.addStretch(1)
+        def preview():
             if not choices:QMessageBox.information(self,"No incidents","There are no incidents to report.");return
-            suggested=str(REPORTS_DIR / (cb.currentText().split(" · ")[0]+"-report.pdf"));path,_=QFileDialog.getSaveFileName(self,"Save incident PDF",suggested,"PDF reports (*.pdf)")
-            if not path:return
+            incident_id=dict((label,rid) for label,rid in choices)[cb.currentText()]
+            with self.db.session() as c:
+                incident=c.execute("SELECT incident_code,title,category,priority,status,location,occurrence_date,assigned_investigator,description FROM incidents WHERE id=?",(incident_id,)).fetchone()
+                ev_count=c.execute("SELECT COUNT(*) FROM evidence WHERE incident_id=?",(incident_id,)).fetchone()[0]
+                ppl_count=c.execute("SELECT COUNT(*) FROM people WHERE incident_id=?",(incident_id,)).fetchone()[0]
+                tl_count=c.execute("SELECT COUNT(*) FROM timeline_events WHERE incident_id=?",(incident_id,)).fetchone()[0]
+            if not incident:
+                QMessageBox.warning(self,"Report preview","Incident not found.");return
+            summary={**dict(incident),"evidence_records":ev_count,"people_records":ppl_count,"timeline_events":tl_count}
+            self._show_details("Incident report preview (Demo)",summary)
+        def export():
+            if not self.public_demo and self.user["role"] not in {"ADMIN","INVESTIGATOR"}:QMessageBox.warning(self,"Permission denied","Viewer accounts cannot generate reports.");return
+            if not choices:QMessageBox.information(self,"No incidents","There are no incidents to report.");return
+            report_user = {**self.user, "role": "ADMIN"} if self.public_demo else self.user
+            code = cb.currentText().split(" · ")[0]
+            if self.public_demo:
+                out_dir = self.db.path.parent / "reports"; out_dir.mkdir(parents=True, exist_ok=True)
+                path = str(out_dir / f"{code}-report.pdf")
+            else:
+                suggested=str(REPORTS_DIR / f"{code}-report.pdf");path,_=QFileDialog.getSaveFileName(self,"Save incident PDF",suggested,"PDF reports (*.pdf)")
+                if not path:return
             try:
-                incident_id=dict((label,rid) for label,rid in choices)[cb.currentText()];generate_incident_pdf(self.db,incident_id,path,self.user["full_name"],user=self.user)
-                with self.db.session() as c:record(c,self.user["id"],"Report Generated",f"Generated incident PDF report for {incident_id}",incident_id)
+                incident_id=dict((label,rid) for label,rid in choices)[cb.currentText()];generate_incident_pdf(self.db,incident_id,path,self.user["full_name"],user=report_user)
+                if not self.public_demo:
+                    with self.db.session() as c:record(c,self.user["id"],"Report Generated",f"Generated incident PDF report for {incident_id}",incident_id)
                 QMessageBox.information(self,"Report exported",f"Saved to {path}")
             except (ValueError, PermissionError) as exc:
                 QMessageBox.warning(self,"Report error",str(exc))
             except Exception:
                 logger.exception("PDF report generation failed");QMessageBox.critical(self,"Report error","Could not generate the PDF. Check the local application log.")
-        layout.addWidget(self._button("Generate PDF report",export,True));return page
+        actions=QHBoxLayout();actions.addStretch(1);actions.addWidget(self._button("Preview report",preview));actions.addWidget(self._button("Generate PDF report",export,True));layout.addLayout(actions);return page
 
     def _settings_page(self):
         active_db = self.db.path
-        page,layout=self._page();card=QFrame();card.setObjectName("card");box=QVBoxLayout(card);box.addWidget(self._label("Local data management","sectionTitle"));box.addWidget(QLabel(f"Database: {active_db}\nEvidence storage: {active_db.parent/'evidence'}\nReports: {REPORTS_DIR}"))
+        page,layout=self._page();card=QFrame();card.setObjectName("card");box=QVBoxLayout(card)
+        if self.public_demo:
+            box.addWidget(self._label("Public demo settings (read-only)","sectionTitle"))
+            box.addWidget(QLabel(f"Workspace: Isolated fictional demo\nDatabase: {active_db}\nEvidence storage: {active_db.parent/'evidence'}\nTheme: {self.theme_mode.title()}\n\nDatabase backup/restore and user account management are disabled in the shared public demo."))
+            box.addWidget(self._button("Toggle light / dark theme",self.toggle_theme,True))
+            layout.addWidget(card);layout.addStretch(1);return page
+        box.addWidget(self._label("Local data management","sectionTitle"));box.addWidget(QLabel(f"Database: {active_db}\nEvidence storage: {active_db.parent/'evidence'}\nReports: {REPORTS_DIR}"))
         box.addWidget(self._button("Create timestamped backup",lambda:self._backup(),True));box.addWidget(self._button("Restore from backup…",self._restore));layout.addWidget(card)
         if self.user["role"]=="ADMIN":
             users=self.auth.list_users(self.user);table=self._table(page,("username","full_name","role","active","created_at"),users);card2=QFrame();card2.setObjectName("card");u=QVBoxLayout(card2);u.addWidget(self._label("User access","sectionTitle"));u.addWidget(self._button("Create user account",self._add_user,True));u.addWidget(table)
